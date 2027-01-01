@@ -1,118 +1,182 @@
 (function () {
-  "use strict"; // Assuming 'use strict' might be good practice, or place it where appropriate.
-  let debounceTimer = null;
+  "use strict";
 
-  function addDeepwikiNav() {
+  const EXTERNAL_LINKS = [
+    {
+      key: "deepwiki",
+      label: "Deepwiki",
+      href: (owner, repo) => `https://deepwiki.com/${owner}/${repo}`,
+      icon: "https://deepwiki.com/favicon.ico",
+    },
+    {
+      key: "gitingest",
+      label: "Gitingest",
+      href: (owner, repo) => `https://gitingest.com/${owner}/${repo}`,
+      icon: "https://gitingest.com/static/favicon.ico",
+    },
+  ];
+
+  // リポジトリではない第一セグメント（念のための除外。
+  // 通常は Repository ナビが無い時点で何もしない）
+  const RESERVED_OWNERS = new Set([
+    "collections",
+    "dashboard",
+    "explore",
+    "features",
+    "login",
+    "marketplace",
+    "notifications",
+    "orgs",
+    "search",
+    "settings",
+    "signup",
+    "sponsors",
+    "topics",
+    "trending",
+  ]);
+
+  const FALLBACK_ICON =
+    'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="%23007acc" viewBox="0 0 16 16"><rect width="14" height="12" x="1" y="2" rx="2" fill="%23fff" stroke="%23007acc" stroke-width="1.5"/><path d="M4 5h8M4 8h8M4 11h5" stroke="%23007acc" stroke-width="1.2" stroke-linecap="round"/></svg>';
+
+  function findRepositoryNav() {
+    return (
+      document.querySelector('nav[aria-label="Repository"] ul') ||
+      document.getElementById("code-tab")?.closest("ul") ||
+      null
+    );
+  }
+
+  function buildNavItem(link, owner, repo, templateLi) {
+    const li = document.createElement("li");
+    // 既存タブのクラス（Primer のハッシュ付きクラス含む）を写す。
+    // 固定の旧クラス名だと GitHub 側の刷新で見た目が崩れる。
+    li.className = templateLi
+      ? `${templateLi.className} ${link.key}-nav-item`
+      : `d-inline-flex ${link.key}-nav-item`;
+    li.setAttribute("data-view-component", "true");
+
+    const templateA = templateLi?.querySelector("a");
+    const a = document.createElement("a");
+    a.setAttribute("data-view-component", "true");
+    a.href = link.href(owner, repo);
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.className = templateA
+      ? templateA.className
+      : "UnderlineNav-item no-wrap js-responsive-underlinenav-item js-selected-navigation-item";
+
+    const iconSpan = document.createElement("span");
+    const templateIcon = templateA?.querySelector('[data-component="icon"]');
+    if (templateIcon) {
+      iconSpan.className = templateIcon.className;
+      iconSpan.setAttribute("data-component", "icon");
+    }
+    const img = document.createElement("img");
+    img.src = link.icon;
+    img.alt = "";
+    img.width = 16;
+    img.height = 16;
+    img.style.verticalAlign = "middle";
+    if (!templateIcon) img.style.marginRight = "8px";
+    img.onerror = function () {
+      if (this.src !== FALLBACK_ICON) this.src = FALLBACK_ICON;
+    };
+    iconSpan.appendChild(img);
+    a.appendChild(iconSpan);
+
+    const span = document.createElement("span");
+    const templateText = templateA?.querySelector('[data-component="text"]');
+    if (templateText) {
+      span.className = templateText.className;
+      span.setAttribute("data-component", "text");
+      span.setAttribute("data-content", link.label);
+    }
+    span.textContent = link.label;
+    a.appendChild(span);
+
+    li.appendChild(a);
+    return li;
+  }
+
+  // タブが揃っている状態を「維持」する。何度呼んでもよい（冪等）。
+  // GitHub のナビは React 管理下にあり、再描画で差し込んだ要素が
+  // 消えることがあるため、消えたら入れ直す前提で作る。
+  function ensureExternalNavLinks() {
     const pathParts = window.location.pathname.split("/").filter(Boolean);
     if (pathParts.length < 2) return;
 
     const [owner, repo] = pathParts;
-    const ul =
-      document.querySelector('nav[aria-label="Repository"] ul') ||
-      document.querySelector("ul.UnderlineNav-body") ||
-      document.getElementById("code-tab")?.closest("ul");
+    if (RESERVED_OWNERS.has(owner)) return;
 
+    const ul = findRepositoryNav();
     if (!ul) return;
 
-    // すでに追加済みなら何もしない
-    if (ul.querySelector(".deepwiki-nav-item")) return;
+    const templateLi =
+      ul
+        .querySelector("li > a[data-tab-item]")
+        ?.closest("li:not(.deepwiki-nav-item):not(.gitingest-nav-item)") ||
+      ul.querySelector(
+        "li:not(.deepwiki-nav-item):not(.gitingest-nav-item) > a"
+      )?.closest("li");
 
-    const li = document.createElement("li");
-    li.className = "d-inline-flex deepwiki-nav-item";
-    li.setAttribute("data-view-component", "true");
+    const items = EXTERNAL_LINKS.map((link) => {
+      const existing = ul.querySelector(`.${link.key}-nav-item`);
+      if (existing) {
+        // SPA 遷移で別リポジトリに移ってもナビが残る場合があるので、
+        // リンク先が今のリポジトリを指しているか毎回確かめる。
+        const a = existing.querySelector("a");
+        const expected = link.href(owner, repo);
+        if (a && a.href !== expected) a.href = expected;
+        return existing;
+      }
+      const li = buildNavItem(link, owner, repo, templateLi);
+      ul.appendChild(li);
+      return li;
+    });
 
-    const a = document.createElement("a");
-    a.setAttribute("data-view-component", "true");
-    a.href = `https://deepwiki.com/${owner}/${repo}`;
-    a.target = "_blank";
-    a.className =
-      "UnderlineNav-item no-wrap js-responsive-underlinenav-item js-selected-navigation-item";
-
-    const img = document.createElement("img");
-    img.src = "https://deepwiki.com/favicon.ico";
-    img.alt = "Deepwiki";
-    img.style.width = "16px";
-    img.style.height = "16px";
-    img.style.verticalAlign = "middle";
-    img.style.marginRight = "8px";
-    img.onerror = function () {
-      this.src =
-        'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="%23007acc" viewBox="0 0 16 16"><rect width="14" height="12" x="1" y="2" rx="2" fill="%23fff" stroke="%23007acc" stroke-width="1.5"/><path d="M4 5h8M4 8h8M4 11h5" stroke="%23007acc" stroke-width="1.2" stroke-linecap="round"/></svg>';
-    };
-    a.appendChild(img);
-
-    const span = document.createElement("span");
-    span.textContent = "Deepwiki";
-    a.appendChild(span);
-
-    li.appendChild(a);
-    ul.appendChild(li);
-
-    // gitingest を追加
-    const li2 = document.createElement("li");
-    li2.className = "d-inline-flex gitingest-nav-item";
-    li2.setAttribute("data-view-component", "true");
-
-    const a2 = document.createElement("a");
-    a2.setAttribute("data-view-component", "true");
-    a2.href = `https://gitingest.com/${owner}/${repo}`;
-    a2.target = "_blank";
-    a2.className =
-      "UnderlineNav-item no-wrap js-responsive-underlinenav-item js-selected-navigation-item";
-
-    const img2 = document.createElement("img");
-    img2.src = "https://gitingest.com/static/favicon.ico";
-    img2.alt = "Gitingest";
-    img2.style.width = "16px";
-    img2.style.height = "16px";
-    img2.style.verticalAlign = "middle";
-    img2.style.marginRight = "8px";
-    img2.onerror = function () {
-      this.src =
-        'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="%23007acc" viewBox="0 0 16 16"><rect width="14" height="12" x="1" y="2" rx="2" fill="%23fff" stroke="%23007acc" stroke-width="1.5"/><path d="M4 5h8M4 8h8M4 11h5" stroke="%23007acc" stroke-width="1.2" stroke-linecap="round"/></svg>';
-    };
-    a2.appendChild(img2);
-
-    const span2 = document.createElement("span");
-    span2.textContent = "Gitingest";
-    a2.appendChild(span2);
-
-    li2.appendChild(a2);
-    ul.appendChild(li2);
+    // 片方だけ消えて入れ直した場合などに順序が崩れたら直す
+    if (
+      items[0].compareDocumentPosition(items[1]) &
+      Node.DOCUMENT_POSITION_PRECEDING
+    ) {
+      ul.append(items[0], items[1]);
+    }
   }
 
   function updatePageTypeClass() {
+    if (!document.body) return;
     const path = location.pathname;
 
-    // 一旦削除
-    document.body.classList.remove(
+    let pageType = null;
+    if (/^\/[^/]+\/[^/]+\/?$/.test(path)) {
+      pageType = "is-repo-root";
+    } else if (/\/issues(\/|$)/.test(path)) {
+      pageType = "is-issues";
+    } else if (/\/pull\/\d+/.test(path)) {
+      pageType = "is-pull-request";
+    } else if (/\/actions(\/|$)/.test(path)) {
+      pageType = "is-actions";
+    } else if (/\/blob\//.test(path)) {
+      pageType = "is-code-file";
+    }
+
+    const pageTypes = [
       "is-repo-root",
       "is-issues",
       "is-pull-request",
       "is-actions",
-      "is-code-file"
-    );
-
-    if (/^\/[^/]+\/[^/]+\/?$/.test(path)) {
-      document.body.classList.add("is-repo-root");
-    } else if (/\/issues(\/|$)/.test(path)) {
-      document.body.classList.add("is-issues");
-    } else if (/\/pull\/\d+/.test(path)) {
-      document.body.classList.add("is-pull-request");
-    } else if (/\/actions(\/|$)/.test(path)) {
-      document.body.classList.add("is-actions");
-    } else if (/\/blob\//.test(path)) {
-      document.body.classList.add("is-code-file");
+      "is-code-file",
+    ];
+    for (const cls of pageTypes) {
+      const shouldHave = cls === pageType;
+      if (document.body.classList.contains(cls) !== shouldHave) {
+        document.body.classList.toggle(cls, shouldHave);
+      }
     }
   }
 
-  function handlePageLoadOrTransition() {
-    addDeepwikiNav();
-    updatePageTypeClass();
-    removeCiPrefix();
-  }
-
   function removeCiPrefix() {
+    if (!document.body?.classList.contains("is-pull-request")) return;
     const regex = new RegExp("Terraform Cloud/[^/]+/"); // Matches "Terraform Cloud/project_name/"
     const ciCheckTitleSelectors = [
       "div.TimelineItem strong", // 通常の GitHub
@@ -129,35 +193,50 @@
     });
   }
 
+  function handlePageLoadOrTransition() {
+    ensureExternalNavLinks();
+    updatePageTypeClass();
+    removeCiPrefix();
+  }
+
+  // DOM の変化をきっかけに、少し遅らせて状態を整え直す。
+  // 変化が続いても先送りされ続けないよう、予約済みなら追加予約しない。
+  // 自分が差し込んだ要素でも observer は発火するが、次回は何も
+  // 変更しないのでループにはならない。
+  let scheduled = false;
+  function scheduleHandle() {
+    if (scheduled) return;
+    scheduled = true;
+    setTimeout(() => {
+      scheduled = false;
+      handlePageLoadOrTransition();
+    }, 100);
+  }
+
   // 初回ロード + turbo.js に対応
-  document.addEventListener("turbo:load", handlePageLoadOrTransition);
+  document.addEventListener("turbo:load", scheduleHandle);
+  document.addEventListener("turbo:render", scheduleHandle);
+  document.addEventListener("turbo:frame-load", scheduleHandle);
+  window.addEventListener("popstate", scheduleHandle);
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", handlePageLoadOrTransition);
   } else {
     handlePageLoadOrTransition();
   }
 
-  // URL 変化の検出による SPA 対応
-  let lastUrl = location.href;
-  const observer = new MutationObserver(() => {
-    const currentUrl = location.href;
-    if (currentUrl !== lastUrl) {
-      lastUrl = currentUrl;
-      setTimeout(handlePageLoadOrTransition, 300);
-    } else {
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(removeCiPrefix, 150);
-    }
+  // SPA 遷移・React の再描画・遅れて描画されるナビへの対応。
+  // body は Turbo 遷移で差し替わることがあるので documentElement を見る。
+  const observer = new MutationObserver(scheduleHandle);
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
   });
-  observer.observe(document.body, { childList: true, subtree: true });
 
-  document.body.addEventListener("click", function (event) {
+  document.addEventListener("click", function (event) {
     const potentialButton = event.target.closest(
       'button, summary, [role="button"]'
     );
-
     if (potentialButton) {
-      const textContent = potentialButton.textContent.toLowerCase();
       setTimeout(removeCiPrefix, 300);
     }
   });
