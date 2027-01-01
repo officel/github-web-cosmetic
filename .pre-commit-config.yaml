@@ -20,7 +20,7 @@ repos:
       - id: check-merge-conflict
 
   - repo: https://github.com/betterleaks/betterleaks
-    rev: 39d5bdcf34db54e944facac5cf6e8b03db5e2b99  # frozen: v1.10.1
+    rev: bc75d2b1c15aa90276023ec7fd4c61ef5853af76  # frozen: v2.0.3
     hooks:
       - id: betterleaks
 
@@ -30,19 +30,19 @@ repos:
       - id: actionlint
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+    rev: a8821fe59d8acea05adef9c37bbe982230518200  # frozen: v1.34.0
     hooks:
       - id: zizmor
 
   - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: bbae6c7d03f733058116f922c835a7fd500ce30a  # frozen: v0.3.10
+    rev: 4ab15cdfac96532abda83792e6ec5226a485ed9f  # frozen: v0.5.0
     hooks:
       - id: rumdl
         args: ["--fix"]
       - id: rumdl-fmt
 
   - repo: https://github.com/owenlamont/ryl-pre-commit
-    rev: 912c178098b5f856c8e81ec2a5b6e3fdcf240a27  # frozen: v0.30.0
+    rev: 546863b259a899bc5020f31ab1f3adbafbec7933  # frozen: v0.31.0
     hooks:
       - id: ryl-check
         args: ["--fix"]
